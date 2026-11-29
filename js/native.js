@@ -3,7 +3,12 @@
 
 const Cap = window.Capacitor;
 export const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
-const plugin = (name) => (isNative ? Cap.registerPlugin(name) : null);
+// vendor/capacitor.js (loaded before the app) adds registerPlugin; never let a missing bridge stop the app
+const plugin = (name) => {
+  if (!isNative) return null;
+  try { return Cap.registerPlugin ? Cap.registerPlugin(name) : (Cap.Plugins && Cap.Plugins[name]) || null; }
+  catch { return null; }
+};
 
 export const App = plugin('App');
 const Filesystem = plugin('Filesystem');

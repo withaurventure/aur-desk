@@ -1,6 +1,6 @@
 // AUR Desk — service worker: lets the app open with no internet.
 // Bump VERSION whenever you upload new files. Updates show on the next open (or right away while open).
-const VERSION = 'aur-desk-v15';
+const VERSION = 'aur-desk-v16';
 const FILES = [
   './',
   'index.html',
@@ -22,6 +22,7 @@ const FILES = [
   'js/swipe.js',
   'js/backup.js',
   'vendor/qrcode.js',
+  'vendor/capacitor.js',
   'vendor/jspdf.umd.min.js',
   'fonts/Montserrat-Regular.ttf',
   'fonts/Montserrat-SemiBold.ttf',

@@ -67,6 +67,22 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script>
+    // safety net: if the app can't start, say why instead of staying on the launch screen
+    window.__aurErrors = [];
+    addEventListener('error', function (e) { __aurErrors.push((e.message || 'error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')); });
+    addEventListener('unhandledrejection', function (e) { __aurErrors.push(String(e.reason && (e.reason.message || e.reason))); });
+    setTimeout(function () {
+      if (window.__aurStarted) return;
+      var l = document.getElementById('launch');
+      if (!l) return;
+      var p = document.createElement('p');
+      p.style.cssText = 'color:#fff;font:14px sans-serif;padding:24px;text-align:center;max-width:340px';
+      p.textContent = 'AUR Desk could not start. Please send a screenshot of this. ' + (__aurErrors.join(' | ') || 'No error message.');
+      l.appendChild(p);
+    }, 8000);
+  </script>
+  <script src="vendor/capacitor.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

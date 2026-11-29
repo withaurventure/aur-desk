@@ -379,6 +379,7 @@ function finishLaunch(play) {
 }
 
 async function start() {
+  window.__aurStarted = true;
   autoLockMs = await getAutoLockMs();
   const fresh = !sessionStorage.getItem('aurdesk.launched');
   sessionStorage.setItem('aurdesk.launched', '1');
