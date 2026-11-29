@@ -1,4 +1,5 @@
 // AUR Desk — app shell: lock, navigation, Home screen.
+import { startSync, syncStatus } from './sync.js';
 import { isNative, onBackButton, exitApp } from './native.js';
 import { COMPANIES, BRAND_ORDER, DEFAULT_PROFILES } from './companies.js';
 import { groupFigures, breakdown, GROUP } from './finance.js';
@@ -32,6 +33,8 @@ const state = {
 const cache = { clients: [], rates: [], docs: [], txns: [], profiles: {}, owner: 'Shashank', lastBackup: null, backup: null, backupDue: false };
 
 /* ---------- data ---------- */
+const cloudOff = () => { const s = syncStatus(); return s.configured && s.phase === 'signed-out'; };
+
 async function load() {
   [cache.clients, cache.rates, cache.docs, cache.txns, cache.profiles, cache.owner, cache.lastBackup] = await Promise.all([
     db.all('clients'), db.all('rates'), db.all('docs'), db.all('txns'), db.getKV('profiles'), db.getKV('owner'), db.getKV('lastBackup'),
@@ -170,7 +173,11 @@ function renderHome() {
 
     ${groupCard()}
 
-    ${!bk.ready && hasData ? `
+    ${cloudOff() ? `
+      <button class="notice" data-goto-settings>
+        ${icon('backup')}<span><strong>Turn on cloud sync</strong><small>Your data is only on this phone. Sign in once and it's saved in the cloud automatically.</small></span>
+      </button>` : ''}
+    ${!cloudOff() && !syncStatus().configured && !bk.ready && hasData ? `
       <button class="notice" data-goto-settings>
         ${icon('backup')}<span><strong>Set up Google Drive backup</strong><small>Your data is only on this phone. Takes about 5 minutes, once.</small></span>
       </button>` : ''}
@@ -409,6 +416,20 @@ window.addEventListener('pagehide', markActive);
 const refreshHome = async () => { if (state.tab === 'home' && !state.sub && !locking) { await load(); render(); } };
 window.addEventListener('aurdesk:backup', () => { toast('Backed up to Google Drive'); refreshHome(); });
 window.addEventListener('aurdesk:backup-due', refreshHome);
+// changes from another device arrived: refresh lists, but never redraw a form you're typing in
+window.addEventListener('aurdesk:remote', async () => {
+  if (locking) return;
+  await load();
+  if (!state.sub || ['client', 'doc', 'money-co', 'rates', 'brand', 'group'].includes(state.sub)) render();
+});
+// cloud status changed: keep Settings (and the Home notice) up to date
+let syncPhase = '';
+window.addEventListener('aurdesk:sync', (e) => {
+  const ph = e.detail.phase + (e.detail.pending ? '+' : '') + (e.detail.lastSynced ? '1' : '');
+  if (ph === syncPhase || locking) return;
+  syncPhase = ph;
+  if (!state.sub && (state.tab === 'settings' || state.tab === 'home')) render();
+});
 
 /* ---------- start ---------- */
 // Offline support + updates: when a new version takes over, reload once so it shows straight away.
@@ -434,6 +455,7 @@ if (isNative) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }));
 }
 history.replaceState({ tab: 'home' }, '');
+startSync();
 applyTheme();
 keepDataSafe();
 start();

@@ -122,6 +122,22 @@ export async function googleDriveToken(clientId, scope, interactive) {
     throw e instanceof Error && ['denied'].includes(e.message) ? e : new Error(m || 'denied');
   }
 }
+/** Google ID token for signing in to Firebase (no extra permissions asked) */
+export async function googleIdToken(clientId) {
+  await initGoogle(clientId);
+  try {
+    const r = await SocialLogin.login({ provider: 'google', options: {} });
+    const res = (r && r.result) || r || {};
+    if (!res.idToken) throw new Error('denied');
+    return res.idToken;
+  } catch (e) {
+    const m = (e && e.message) || '';
+    if (/cancel/i.test(m)) throw new Error('cancelled');
+    if (/developer console|28444|not set up/i.test(m)) throw new Error('android-client');
+    if (/no credentials|no account/i.test(m)) throw new Error('no-google-account');
+    throw e;
+  }
+}
 export async function googleSignOut() {
   try { await SocialLogin.logout({ provider: 'google' }); } catch { /* not signed in */ }
 }

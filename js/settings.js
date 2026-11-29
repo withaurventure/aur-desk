@@ -4,6 +4,8 @@ import { COMPANIES, BRAND_ORDER, CHECKLISTS } from './companies.js';
 import { GROUP } from './finance.js';
 import { isNative, checkAppUpdate, openUrl, appVersion } from './native.js';
 import { downloadFile } from './pdf.js';
+import { syncStatus, signIn, signOutCloud, syncNow, explainSync } from './sync.js';
+import { getPrefs } from './backup.js';
 import { catalogHtml, catalogBlock, bindCatalog } from './catalog.js';
 import { esc, uid, icon, pageHeader, toast, confirmBox, BILLING, UNITS } from './ui.js';
 import {
@@ -20,6 +22,8 @@ export async function renderSettings(ctx, view) {
 
   view.innerHTML = `
     <h1 class="page-title">Settings</h1>
+
+    ${cloudCard()}
 
     <section class="section">
       <div class="section-head"><h2>Companies</h2></div>
@@ -86,6 +90,7 @@ export async function renderSettings(ctx, view) {
   view.querySelectorAll('[data-brand]').forEach((b) => (b.onclick = () => ctx.go('brand', b.dataset.brand)));
   view.querySelector('[data-rates]').onclick = () => ctx.go('rates', ctx.state.company === 'printing' ? 'printing' : 'studio');
   bindBackup(ctx, view, bk);
+  bindCloud(ctx, view);
   if (isNative) appVersion().then((v) => { const el = view.querySelector('#app-ver'); if (v && el) el.textContent = `AUR Desk app · version ${v.name} · data stays on this phone`; });
 
   view.querySelector('[data-update]').onclick = async (e) => {
@@ -730,4 +735,55 @@ export function renderGroup(ctx, view) {
     toast('Group details saved');
     ctx.back();
   };
+}
+
+/* ---------- cloud sync card ---------- */
+const ago = (iso) => {
+  if (!iso) return '';
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+};
+function cloudCard() {
+  const s = syncStatus();
+  if (!s.configured) return '';
+  const on = s.phase === 'on' || s.phase === 'syncing';
+  const bad = s.phase === 'error';
+  const line = s.phase === 'syncing' ? 'Syncing…'
+    : bad ? explainSync(s.error)
+    : on ? (s.pending ? 'Changes saved on this phone · sending when online' : `Everything saved in the cloud${s.lastSynced ? ' · ' + ago(s.lastSynced) : ''}`)
+    : 'Your data is only on this phone. Sign in to keep it safe in the cloud and on any phone you use.';
+  return `
+    <section class="section">
+      <div class="section-head"><h2>Cloud</h2></div>
+      <div class="card backup-status cloud-card">
+        <div class="bs-row">
+          <span class="bs-icon ${on && !bad ? 'good' : 'bad'}" aria-hidden="true">${icon(on && !bad ? 'check' : 'backup')}</span>
+          <span class="step-text"><strong>${on || bad ? esc(s.email || 'Cloud sync') : 'Cloud sync is off'}</strong><small>${esc(line)}</small></span>
+        </div>
+        ${on || bad
+          ? `<div class="row-2"><button class="btn btn-ghost" data-cloud-out>Sign out</button><button class="btn btn-primary" data-cloud-now>Sync now</button></div>`
+          : `<button class="btn btn-primary btn-block" data-cloud-in>${icon('backup')}Sign in with Google</button>`}
+      </div>
+    </section>`;
+}
+function bindCloud(ctx, view) {
+  const on = (sel, fn) => { const b = view.querySelector(sel); if (b) b.onclick = fn; };
+  on('[data-cloud-in]', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true;
+    try {
+      const email = await signIn((await getPrefs()).clientId);
+      toast(`Signed in as ${email}. Syncing…`);
+    } catch (err) { toast(explainSync(err)); btn.disabled = false; }
+  });
+  on('[data-cloud-now]', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Syncing…';
+    try { await syncNow(); toast('Synced'); } catch (err) { toast(explainSync(err)); }
+    ctx.render();
+  });
+  on('[data-cloud-out]', async () => {
+    const ok = await confirmBox({ title: 'Sign out of cloud sync?', text: 'Your data stays on this phone, but new changes won\'t be saved in the cloud until you sign in again.', ok: 'Sign out' });
+    if (!ok) return;
+    await signOutCloud();
+    ctx.render();
+  });
 }
