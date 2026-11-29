@@ -29,6 +29,14 @@
         </provider>
     </application>
 
+    <!-- open links (app updates, WhatsApp, maps) in other apps -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

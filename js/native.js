@@ -15,6 +15,7 @@ const Filesystem = plugin('Filesystem');
 const Share = plugin('Share');
 const StatusBar = plugin('StatusBar');
 const Browser = plugin('Browser');
+const AppLauncher = plugin('AppLauncher');
 const Biometric = plugin('NativeBiometric');
 const SocialLogin = plugin('SocialLogin');
 
@@ -157,7 +158,10 @@ export async function checkAppUpdate() {
   const mine = await appVersion();
   return { available: !!(apk && mine && build > mine.build), version: rel.name || rel.tag_name, url: apk && apk.browser_download_url, notes: rel.body || '' };
 }
+/** Opens a link in the phone's real browser (Chrome), which handles downloads such as app updates. */
 export async function openUrl(url) {
+  if (!isNative) { window.open(url, '_blank', 'noopener'); return; }
+  try { const r = await AppLauncher.openUrl({ url }); if (r && r.completed === false) throw new Error('not-opened'); return; }
+  catch { /* fall back below */ }
   if (Browser) await Browser.open({ url });
-  else window.open(url, '_blank', 'noopener');
 }

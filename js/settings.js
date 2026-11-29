@@ -101,7 +101,7 @@ export async function renderSettings(ctx, view) {
         const u = await checkAppUpdate();
         btn.disabled = false; btn.textContent = 'Check for updates';
         if (!u.available) { toast("You have the latest version"); return; }
-        const ok = await confirmBox({ title: `Update to ${u.version}?`, text: 'The new version downloads in your browser. Open the file and tap Install. Your data stays on this phone.', ok: 'Download update' });
+        const ok = await confirmBox({ title: `Update to ${u.version}?`, text: 'Chrome opens and downloads the new version. When it finishes, open the file from the notification and tap Install. Your data stays on this phone.', ok: 'Download update' });
         if (ok) openUrl(u.url);
         return;
       }
