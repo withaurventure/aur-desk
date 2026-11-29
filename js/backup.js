@@ -6,6 +6,7 @@
 //   called "AUR Desk Backups". It keeps the newest 10 and removes older ones.
 // • Google keeps the app signed in for about an hour. Inside that hour, backups run silently.
 //   After that, a due backup waits for one tap ("Back up now").
+import { isNative, googleDriveToken, googleSignOut } from './native.js';
 import { db } from './db.js';
 
 const DATA_STORES = ['clients', 'rates', 'docs', 'txns'];
@@ -120,6 +121,7 @@ function loadGis() {
 }
 // Load Google's sign-in script early, so a tap can open the sign-in window straight away.
 export async function warmUp() {
+  if (isNative) return;
   const p = await getPrefs();
   if (p.clientId && navigator.onLine) loadGis().catch(() => {});
 }
@@ -133,9 +135,21 @@ async function savedToken() {
 async function getToken(interactive) {
   const cached = await savedToken();
   if (cached) return cached;
-  if (!interactive) return null;
+  if (!interactive) {
+    // the installed app can often renew Google access without a tap
+    const prefs = isNative ? await getPrefs() : null;
+    if (!prefs || !prefs.clientId) return null;
+    const token = await googleDriveToken(prefs.clientId, SCOPE, false);
+    if (token) await db.setKV('driveToken', { token, expiresAt: Date.now() + 50 * 60 * 1000 });
+    return token;
+  }
   const prefs = await getPrefs();
   if (!prefs.clientId) throw new Error('no-client-id');
+  if (isNative) {
+    const token = await googleDriveToken(prefs.clientId, SCOPE, true);
+    await db.setKV('driveToken', { token, expiresAt: Date.now() + 50 * 60 * 1000 });
+    return token;
+  }
   await loadGis();
   return new Promise((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
@@ -171,7 +185,8 @@ export async function connect() {
 }
 export async function disconnect() {
   const t = await db.getKV('driveToken');
-  if (t && t.token && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(t.token, () => {});
+  if (isNative) await googleSignOut();
+  else if (t && t.token && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(t.token, () => {});
   await db.setKV('driveToken', null);
   await db.setKV('driveFolderId', null);
   await setPrefs({ email: '' });
@@ -316,5 +331,7 @@ export function explain(err) {
     expired: 'Google sign-in expired. Tap Back up now.',
     'needs-tap': 'Google needs a quick tap to sign in again.',
     'wrong-password': "That password doesn't open this backup.",
+    'android-client': 'Google has not approved this app yet. Add the Android client in Google Cloud (see the setup steps), then try again.',
+    'no-google-account': 'Add a Google account to this phone first (Android Settings → Accounts).',
   })[m] || (m.startsWith('drive-') ? `Google Drive said no (${m.slice(6)}). Try again in a minute.` : 'Something went wrong: ' + m);
 }

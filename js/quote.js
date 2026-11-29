@@ -505,7 +505,9 @@ export function renderDoc(ctx, view) {
   };
   view.querySelector('[data-download]').onclick = async (e) => {
     const file = await makeFile(e.currentTarget);
-    if (file) { downloadFile(file); toast('PDF saved to Downloads'); }
+    if (!file) return;
+    const where = await downloadFile(file);
+    if (where !== null) toast(`PDF saved to ${typeof where === 'string' ? where : 'Downloads'}`);
   };
 
   const rec = view.querySelector('[data-record]');

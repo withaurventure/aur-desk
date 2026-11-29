@@ -1,5 +1,6 @@
 // AUR Desk — Money: everything that comes in and goes out, recorded by hand.
 // A payment linked to an invoice updates that invoice (Part paid / Paid) automatically.
+import { isNative, shareText } from './native.js';
 import { db } from './db.js';
 import { esc, uid, icon, pageHeader, toast, confirmBox } from './ui.js';
 import { money, fmtDate, today, invoiceState, syncInvoice, nextNumber, paymentsFor, totals } from './docs.js';
@@ -291,7 +292,7 @@ async function sendTxn(ctx, t) {
     t.invoiceNumber ? `Invoice: ${t.invoiceNumber}` : '',
     t.note ? `Note: ${t.note}` : '',
   ].filter(Boolean).join('\n');
-  try { await navigator.share({ text: lines, title: 'AUR Desk entry' }); }
+  try { if (isNative) await shareText(lines, 'AUR Desk entry'); else await navigator.share({ text: lines, title: 'AUR Desk entry' }); }
   catch (err) {
     if (err && err.name === 'AbortError') return;
     try { await navigator.clipboard.writeText(lines); toast('Summary copied. Paste it anywhere.'); }

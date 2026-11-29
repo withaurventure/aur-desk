@@ -1,4 +1,5 @@
 // AUR Desk — app shell: lock, navigation, Home screen.
+import { isNative, onBackButton, exitApp } from './native.js';
 import { COMPANIES, BRAND_ORDER, DEFAULT_PROFILES } from './companies.js';
 import { groupFigures, breakdown, GROUP } from './finance.js';
 import { db, keepDataSafe } from './db.js';
@@ -411,7 +412,17 @@ window.addEventListener('aurdesk:backup-due', refreshHome);
 /* ---------- start ---------- */
 // Offline support + updates: when a new version takes over, reload once so it shows straight away.
 const APP_VERSION = 'step 5.1'; // shown in Settings
-if ('serviceWorker' in navigator) {
+if (isNative) {
+  // Installed Android app: files come inside the app, so no service worker. Android's back button:
+  // close an open sheet first, then go back a screen, and from Home send the app to the background.
+  onBackButton(() => {
+    const open = [...document.querySelectorAll('dialog[open]')].pop();
+    if (open) { open.close(); return; }
+    const lockEl = document.getElementById('lock');
+    if ((lockEl && !lockEl.hidden) || (state.tab === 'home' && !state.sub)) { exitApp(); return; }
+    history.back();
+  });
+} else if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {

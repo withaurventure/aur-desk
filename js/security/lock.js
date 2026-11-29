@@ -5,6 +5,7 @@
 // • Letters are case-sensitive.
 // • Fingerprint uses Android's own screen-lock check (WebAuthn); the fingerprint never reaches the app.
 // • A 4-digit PIN from older versions keeps working until you change it.
+import { isNative, bioAvailableNative, bioVerifyNative, setBarColor } from '../native.js';
 import { db } from '../db.js';
 import { esc, icon, confirmBox } from '../ui.js';
 
@@ -54,12 +55,18 @@ export function validate(type, value) {
 
 /* ---------- fingerprint ---------- */
 export async function bioAvailable() {
+  if (isNative) return bioAvailableNative();
   try {
     return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
   } catch { return false; }
 }
 export async function bioEnabled() { return !!(await db.getKV('bio')); }
 export async function enableBio() {
+  if (isNative) {
+    if (!(await bioVerifyNative('Turn on fingerprint unlock'))) throw new Error('cancelled');
+    await db.setKV('bio', { native: true });
+    return;
+  }
   const cred = await navigator.credentials.create({
     publicKey: {
       challenge: rand(32),
@@ -77,6 +84,7 @@ export async function disableBio() { await db.setKV('bio', null); }
 async function bioUnlock() {
   const b = await db.getKV('bio');
   if (!b) return false;
+  if (isNative) return bioVerifyNative();
   try {
     await navigator.credentials.get({
       publicKey: {
@@ -295,4 +303,5 @@ export function runLock(mode = 'unlock') {
 export function setThemeColor(hex) {
   const m = document.querySelector('meta[name=theme-color]');
   if (m) m.setAttribute('content', hex);
+  setBarColor(hex);
 }

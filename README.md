@@ -83,3 +83,10 @@ Upload the changed files to the same repository, and change `VERSION` in `sw.js`
 - Rate cards: category → type → service, each with price and what it includes. New units: Per 1,000, and per book/page/card/etc.
 - Calculator, quotation picker and client services all read the same rate cards; chosen services turn green with a bottom bar.
 - Client page: onboarding tracker (progress ring, next step, dated timeline) and a Services picker that builds the first quotation.
+
+## Android app (step 10)
+The same code runs as an installed Android app through Capacitor. `js/native.js` switches to Android features when running inside the app (share sheet, saving files, fingerprint, Google sign-in for Drive, back button, updates).
+- Every push to `main` builds a signed APK with GitHub Actions (`.github/workflows/android.yml`) and publishes it as a release. The app's **Check for updates** button looks at the latest release.
+- Needs two repository secrets: `AUR_KEYSTORE_B64` and `AUR_KEYSTORE_PASSWORD`. The signing key is never in this repo. Keep a safe copy: losing it means phones can't take updates.
+- Package name: `com.aurventures.desk`.
+- The web version on GitHub Pages keeps working as before.

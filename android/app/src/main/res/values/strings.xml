@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AUR Desk</string>
+    <string name="title_activity_main">AUR Desk</string>
+    <string name="package_name">com.aurventures.desk</string>
+    <string name="custom_url_scheme">com.aurventures.desk</string>
+</resources>

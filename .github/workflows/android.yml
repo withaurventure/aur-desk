@@ -1,0 +1,82 @@
+# Builds the AUR Desk Android app (APK) on every push and publishes it as a GitHub release.
+# The app's "Check for updates" button looks at the latest release.
+name: Android app
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      AUR_VERSION_CODE: ${{ github.run_number }}
+      AUR_VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the signing key is set up
+        env:
+          KS: ${{ secrets.AUR_KEYSTORE_B64 }}
+          PW: ${{ secrets.AUR_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$PW" ]; then
+            echo "::error::Add the repository secrets AUR_KEYSTORE_B64 and AUR_KEYSTORE_PASSWORD (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Install
+        run: npm ci
+
+      - name: Copy the web app into the Android project
+        run: |
+          node scripts/build-www.mjs
+          npx cap sync android
+
+      - name: Build signed APK
+        env:
+          AUR_KEYSTORE_PASSWORD: ${{ secrets.AUR_KEYSTORE_PASSWORD }}
+        run: |
+          echo "${{ secrets.AUR_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/aur-desk.jks"
+          export AUR_KEYSTORE_PATH="$RUNNER_TEMP/aur-desk.jks"
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/AUR-Desk-$AUR_VERSION_NAME.apk"
+          rm -f "$RUNNER_TEMP/aur-desk.jks"
+
+      - name: Keep a copy with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: AUR-Desk-${{ env.AUR_VERSION_NAME }}
+          path: AUR-Desk-${{ env.AUR_VERSION_NAME }}.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          gh release create "v$AUR_VERSION_NAME" "AUR-Desk-$AUR_VERSION_NAME.apk" \
+            --title "AUR Desk $AUR_VERSION_NAME" \
+            --notes "Built from ${GITHUB_SHA::7}: ${MSG:-manual build}" \
+            --latest

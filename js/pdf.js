@@ -1,5 +1,6 @@
 // AUR Desk — branded A4 PDFs for quotations and invoices, and sharing them.
 // Runs fully on the phone (jsPDF + Montserrat, which has the ₹ sign). Works offline.
+import { isNative, shareFile, saveFile } from './native.js';
 import { COMPANIES } from './companies.js';
 import { billingLabel } from './ui.js';
 import { totals, autoTerms, money, fmtDate, addDays, lineQty, lineAmount, lineTitle, qtyText } from './docs.js';
@@ -333,6 +334,7 @@ export function shareMessage(doc, profile) {
 
 // Opens Android's share sheet with the PDF attached. Pick WhatsApp or Gmail there.
 export async function sharePdf(file, text, title) {
+  if (isNative) return shareFile(file, text, title);
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], text, title }); return 'shared'; }
     catch (e) { if (e.name === 'AbortError') return 'cancelled'; }
@@ -342,6 +344,7 @@ export async function sharePdf(file, text, title) {
 }
 
 export function downloadFile(file) {
+  if (isNative) return saveFile(file);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
   a.download = file.name;

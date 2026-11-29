@@ -1,0 +1,17 @@
+{
+  "appId": "com.aurventures.desk",
+  "appName": "AUR Desk",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0A1433",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": { "insetsHandling": "css", "initialViewportFitValueHint": "cover" },
+    "StatusBar": { "backgroundColor": "#0A1433", "style": "DARK" },
+    "SocialLogin": {
+      "providers": { "google": true, "facebook": false, "apple": false, "twitter": false },
+      "logLevel": 1
+    }
+  }
+}

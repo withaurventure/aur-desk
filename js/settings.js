@@ -2,6 +2,8 @@
 import { db } from './db.js';
 import { COMPANIES, BRAND_ORDER, CHECKLISTS } from './companies.js';
 import { GROUP } from './finance.js';
+import { isNative, checkAppUpdate, openUrl, appVersion } from './native.js';
+import { downloadFile } from './pdf.js';
 import { catalogHtml, catalogBlock, bindCatalog } from './catalog.js';
 import { esc, uid, icon, pageHeader, toast, confirmBox, BILLING, UNITS } from './ui.js';
 import {
@@ -77,18 +79,27 @@ export async function renderSettings(ctx, view) {
     </section>
 
     <button class="btn btn-ghost btn-block" data-update>Check for updates</button>
-    <p class="version">AUR Desk · step 9 · data stays on this phone</p>
+    <p class="version" id="app-ver">AUR Desk · step 10 · data stays on this phone</p>
   `;
 
   view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ctx.go(b.dataset.go)));
   view.querySelectorAll('[data-brand]').forEach((b) => (b.onclick = () => ctx.go('brand', b.dataset.brand)));
   view.querySelector('[data-rates]').onclick = () => ctx.go('rates', ctx.state.company === 'printing' ? 'printing' : 'studio');
   bindBackup(ctx, view, bk);
+  if (isNative) appVersion().then((v) => { const el = view.querySelector('#app-ver'); if (v && el) el.textContent = `AUR Desk app · version ${v.name} · data stays on this phone`; });
 
   view.querySelector('[data-update]').onclick = async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true; btn.textContent = 'Checking…';
     try {
+      if (isNative) {
+        const u = await checkAppUpdate();
+        btn.disabled = false; btn.textContent = 'Check for updates';
+        if (!u.available) { toast("You have the latest version"); return; }
+        const ok = await confirmBox({ title: `Update to ${u.version}?`, text: 'The new version downloads in your browser. Open the file and tap Install. Your data stays on this phone.', ok: 'Download update' });
+        if (ok) openUrl(u.url);
+        return;
+      }
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg) await reg.update();
       toast('Up to date. Reloading…');
@@ -452,6 +463,7 @@ function backupCard(bk) {
           `<button class="btn btn-ghost btn-sm" data-client-id>${bk.prefs.clientId ? 'Change' : 'Paste'}</button>`)}
         ${step(3, bk.connected, 'Connect Google Drive', bk.connected ? esc(bk.prefs.email) : 'Sign in with the AUR Ventures Google account.',
           `<button class="btn btn-primary btn-sm" data-connect ${bk.hasPassword && bk.prefs.clientId ? '' : 'disabled'}>Connect</button>`)}
+        ${isNative ? `<p class="hint">In the Android app, paste the same <strong>Web</strong> Client ID. Google also needs an <strong>Android</strong> client in the same Google Cloud project: package <strong>com.aurventures.desk</strong> and the SHA-1 fingerprint from the setup guide.</p>` : ''}
       </div>
       ${restoreFileButton()}`;
   }
@@ -547,10 +559,8 @@ function bindBackup(ctx, view, bk) {
   on('[data-phone-copy]', async () => {
     try {
       const file = await encryptedFileForPhone();
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast('Encrypted copy saved to Downloads');
+      const where = await downloadFile(file);
+      if (where !== null) toast(`Encrypted copy saved to ${typeof where === 'string' ? where : 'Downloads'}`);
     } catch (err) { toast(explain(err)); }
   });
 
