@@ -89,39 +89,12 @@ export async function bioVerifyNative(reason = 'Unlock AUR Desk') {
   } catch { return false; }
 }
 
-/* ---------- Google sign-in for Drive backups ---------- */
+/* ---------- Google sign-in for cloud sync ---------- */
 let initFor = '';
 async function initGoogle(clientId) {
   if (initFor === clientId) return;
   await SocialLogin.initialize({ google: { webClientId: clientId, mode: 'online' } });
   initFor = clientId;
-}
-const tokenOf = (r) => {
-  const a = r && (r.result || r).accessToken;
-  return a ? (typeof a === 'string' ? a : a.token) : null;
-};
-/** interactive: shows Google's account sheet. Otherwise tries quietly and returns null if Google needs a tap. */
-export async function googleDriveToken(clientId, scope, interactive) {
-  await initGoogle(clientId);
-  if (!interactive) {
-    try {
-      await SocialLogin.refresh({ provider: 'google', options: { scopes: [scope] } });
-      const r = await SocialLogin.getAuthorizationCode({ provider: 'google' });
-      return r && r.accessToken ? r.accessToken : null;
-    } catch { return null; }
-  }
-  try {
-    const r = await SocialLogin.login({ provider: 'google', options: { scopes: [scope], forceRefreshToken: true } });
-    const t = tokenOf(r);
-    if (!t) throw new Error('denied');
-    return t;
-  } catch (e) {
-    const m = (e && e.message) || '';
-    if (/cancel/i.test(m)) throw new Error('cancelled');
-    if (/developer console|28444|not set up/i.test(m)) throw new Error('android-client');
-    if (/no credentials|no account/i.test(m)) throw new Error('no-google-account');
-    throw e instanceof Error && ['denied'].includes(e.message) ? e : new Error(m || 'denied');
-  }
 }
 /** Google ID token for signing in to Firebase (no extra permissions asked) */
 export async function googleIdToken(clientId) {

@@ -13,7 +13,6 @@ import { renderDocuments, renderEditor, renderDoc, resetEditor } from './quote.j
 import { renderMoney, renderMoneyCompany, renderTxnForm } from './money.js';
 import { renderCalc } from './calc.js';
 import { invoiceState, money, fmtDate, addDays } from './docs.js';
-import { status as backupStatus, isDue as backupIsDue, backupToDrive, startAutoBackup, autoBackup, warmUp, explain as backupError } from './backup.js';
 
 const STORE_KEY = 'aurdesk.company';
 let autoLockMs = 60 * 1000; // set in Privacy & Security (Immediately, 30 s, 1 min, 5 min)
@@ -30,19 +29,17 @@ const state = {
   preset: null, // client chosen before opening a new quotation
   presetDraft: null, // items carried over from the Calculator
 };
-const cache = { clients: [], rates: [], docs: [], txns: [], profiles: {}, owner: 'Shashank', lastBackup: null, backup: null, backupDue: false };
+const cache = { clients: [], rates: [], docs: [], txns: [], profiles: {}, owner: 'Shashank' };
 
 /* ---------- data ---------- */
 const cloudOff = () => { const s = syncStatus(); return s.configured && s.phase === 'signed-out'; };
 
 async function load() {
-  [cache.clients, cache.rates, cache.docs, cache.txns, cache.profiles, cache.owner, cache.lastBackup] = await Promise.all([
-    db.all('clients'), db.all('rates'), db.all('docs'), db.all('txns'), db.getKV('profiles'), db.getKV('owner'), db.getKV('lastBackup'),
+  [cache.clients, cache.rates, cache.docs, cache.txns, cache.profiles, cache.owner] = await Promise.all([
+    db.all('clients'), db.all('rates'), db.all('docs'), db.all('txns'), db.getKV('profiles'), db.getKV('owner'),
   ]);
   cache.profiles ||= {};
   cache.owner ||= 'Shashank';
-  cache.backup = await backupStatus();
-  cache.backupDue = await backupIsDue();
 }
 
 /* ---------- context handed to every screen ---------- */
@@ -157,8 +154,6 @@ function renderHome() {
   const dueInr = openInvoices.filter((x) => x.d.currency === 'INR').reduce((s, x) => s + x.s.balance, 0);
   const clients = cache.clients.filter((x) => BRAND_ORDER.includes(x.company));
   const onboarding = clients.filter((x) => (x.checklist || []).some((i) => !i.done));
-  const hasData = cache.clients.length || cache.rates.length || cache.docs.length || cache.txns.length;
-  const bk = cache.backup || {};
   const p = ctx.profile();
 
   view.innerHTML = `
@@ -176,14 +171,6 @@ function renderHome() {
     ${cloudOff() ? `
       <button class="notice" data-goto-settings>
         ${icon('backup')}<span><strong>Turn on cloud sync</strong><small>Your data is only on this phone. Sign in once and it's saved in the cloud automatically.</small></span>
-      </button>` : ''}
-    ${!cloudOff() && !syncStatus().configured && !bk.ready && hasData ? `
-      <button class="notice" data-goto-settings>
-        ${icon('backup')}<span><strong>Set up Google Drive backup</strong><small>Your data is only on this phone. Takes about 5 minutes, once.</small></span>
-      </button>` : ''}
-    ${bk.ready && cache.backupDue ? `
-      <button class="notice" data-backup-now>
-        ${icon('backup')}<span><strong>Backup due · tap to back up</strong><small>Saves an encrypted copy to Google Drive (${esc(bk.prefs.email)}).${bk.last ? ' Last: ' + esc(new Date(bk.last).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '.' : ''}</small></span>
       </button>` : ''}
     ${!p.upi ? `
       <button class="notice notice-soft" data-goto-profile>
@@ -239,13 +226,6 @@ function renderHome() {
   view.querySelectorAll('[data-inv]').forEach((b) => (b.onclick = () => ctx.go('doc', b.dataset.inv)));
   const gs = view.querySelector('[data-goto-settings]');
   if (gs) gs.onclick = () => setTab('settings');
-  const bn = view.querySelector('[data-backup-now]');
-  if (bn) bn.onclick = async () => {
-    bn.disabled = true; bn.querySelector('strong').textContent = 'Backing up…';
-    try { await backupToDrive({ interactive: true }); toast('Backed up to Google Drive'); }
-    catch (err) { toast(backupError(err)); }
-    await ctx.reload();
-  };
   const gp = view.querySelector('[data-goto-profile]');
   if (gp) gp.onclick = () => ctx.go('profile');
 }
@@ -268,13 +248,7 @@ async function render() {
     'doc-edit': renderEditor, doc: renderDoc, txn: renderTxnForm, calc: renderCalc, 'money-co': renderMoneyCompany, group: renderGroup, security: renderSecurity,
   };
   if (state.sub && screens[state.sub]) await screens[state.sub](ctx, view);
-  else if (state.tab === 'home') {
-    // always show the current backup state on Home, and let auto-backup check if one is due
-    [cache.backup, cache.backupDue] = await Promise.all([backupStatus(), backupIsDue()]);
-    if (seq !== renderSeq) return;
-    renderHome();
-    if (cache.backup.ready && cache.backupDue) autoBackup();
-  }
+  else if (state.tab === 'home') renderHome();
   else if (state.tab === 'clients') renderClientList(ctx, view);
   else if (state.tab === 'documents') renderDocuments(ctx, view);
   else if (state.tab === 'money') renderMoney(ctx, view);
@@ -366,8 +340,6 @@ async function lock() {
   locking = false;
   await load();
   render();
-  startAutoBackup();
-  warmUp();
 }
 
 /* ---------- launch: navy screen with the gold mark, on fresh opens only ---------- */
@@ -396,8 +368,6 @@ async function start() {
     markActive();
     await load();
     render();
-    startAutoBackup();
-    warmUp();
   } else {
     const shown = finishLaunch(fresh);
     lock();       // the lock screen is navy too, so the launch flows straight into it
@@ -412,10 +382,6 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', markActive);
 
-/* ---------- backup events: refresh Home when a backup finishes or becomes due ---------- */
-const refreshHome = async () => { if (state.tab === 'home' && !state.sub && !locking) { await load(); render(); } };
-window.addEventListener('aurdesk:backup', () => { toast('Backed up to Google Drive'); refreshHome(); });
-window.addEventListener('aurdesk:backup-due', refreshHome);
 // changes from another device arrived: refresh lists, but never redraw a form you're typing in
 window.addEventListener('aurdesk:remote', async () => {
   if (locking) return;

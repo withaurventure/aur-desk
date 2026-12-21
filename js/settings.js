@@ -1,22 +1,17 @@
-// AUR Desk — settings: company details, rate card, security, backup.
+// AUR Desk — settings: cloud, company details, rate cards, security.
 import { db } from './db.js';
 import { COMPANIES, BRAND_ORDER, CHECKLISTS } from './companies.js';
 import { GROUP } from './finance.js';
-import { isNative, checkAppUpdate, openUrl, appVersion } from './native.js';
-import { downloadFile } from './pdf.js';
+import { isNative, checkAppUpdate, openUrl } from './native.js';
 import { syncStatus, signIn, signOutCloud, syncNow, explainSync } from './sync.js';
-import { getPrefs } from './backup.js';
+import { GOOGLE_WEB_CLIENT_ID } from './firebase-config.js';
 import { catalogHtml, catalogBlock, bindCatalog } from './catalog.js';
 import { esc, uid, icon, pageHeader, toast, confirmBox, BILLING, UNITS } from './ui.js';
-import {
-  status as backupStatus, setPassword, setPrefs, connect, disconnect, backupToDrive, FREQS, explain,
-  listDriveBackups, downloadDriveBackup, decryptFile, restorePayload, summary, encryptedFileForPhone, warmUp,
-} from './backup.js';
+import { setPassword, explain, decryptFile, restorePayload, summary } from './backup.js';
 
 
 /* ---------- main settings page ---------- */
 export async function renderSettings(ctx, view) {
-  const bk = await backupStatus();
   const count = (id) => ctx.cache.rates.filter((r) => r.company === id).length;
   const g = ctx.profile(GROUP);
 
@@ -64,14 +59,9 @@ export async function renderSettings(ctx, view) {
       <div class="section-head"><h2>Privacy &amp; Security</h2></div>
       <button class="list-row" data-go="security">
         <span class="row-icon" aria-hidden="true">${icon('shield')}</span>
-        <span class="list-main"><strong>Privacy &amp; Security</strong><small>App lock, fingerprint, auto-lock, backup password</small></span>
+        <span class="list-main"><strong>Privacy &amp; Security</strong><small>App lock, fingerprint, auto-lock, a copy of your data</small></span>
         ${icon('right', 'row-arrow')}
       </button>
-    </section>
-
-    <section class="section" id="backup-section">
-      <div class="section-head"><h2>Backup to Google Drive</h2></div>
-      ${backupCard(bk)}
     </section>
 
     <section class="section">
@@ -83,15 +73,12 @@ export async function renderSettings(ctx, view) {
     </section>
 
     <button class="btn btn-ghost btn-block" data-update>Check for updates</button>
-    <p class="version" id="app-ver">AUR Desk · step 10 · data stays on this phone</p>
   `;
 
   view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ctx.go(b.dataset.go)));
   view.querySelectorAll('[data-brand]').forEach((b) => (b.onclick = () => ctx.go('brand', b.dataset.brand)));
   view.querySelector('[data-rates]').onclick = () => ctx.go('rates', ctx.state.company === 'printing' ? 'printing' : 'studio');
-  bindBackup(ctx, view, bk);
   bindCloud(ctx, view);
-  if (isNative) appVersion().then((v) => { const el = view.querySelector('#app-ver'); if (v && el) el.textContent = `AUR Desk app · version ${v.name} · data stays on this phone`; });
 
   view.querySelector('[data-update]').onclick = async (e) => {
     const btn = e.currentTarget;
@@ -101,7 +88,7 @@ export async function renderSettings(ctx, view) {
         const u = await checkAppUpdate();
         btn.disabled = false; btn.textContent = 'Check for updates';
         if (!u.available) { toast("You have the latest version"); return; }
-        const ok = await confirmBox({ title: `Update to ${u.version}?`, text: 'Chrome opens and downloads the new version. When it finishes, open the file from the notification and tap Install. Your data stays on this phone.', ok: 'Download update' });
+        const ok = await confirmBox({ title: `Update to ${u.version}?`, text: 'Chrome opens and downloads the new version. When it finishes, open the file from the notification and tap Install. Your data stays on this phone and in the cloud.', ok: 'Download update' });
         if (ok) openUrl(u.url);
         return;
       }
@@ -447,170 +434,42 @@ async function importRates(ctx, input) {
   toast(`${items.length} services imported`);
 }
 
-/* =================== Backup to Google Drive =================== */
+/* =================== restore from a downloaded copy =================== */
 const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-function backupCard(bk) {
-  const step = (n, done, title, sub, action) => `
-    <div class="setup-step ${done ? 'done' : ''}">
-      <span class="step-no" aria-hidden="true">${done ? icon('check') : n}</span>
-      <span class="step-text"><strong>${title}</strong><small>${sub}</small></span>
-      ${action}
-    </div>`;
-
-  if (!bk.ready) {
-    return `
-      <div class="card setup">
-        <p class="hint">Three one-time steps. After that, AUR Desk backs up to Google Drive by itself, encrypted with your password.</p>
-        ${step(1, bk.hasPassword, 'Backup password', bk.hasPassword ? 'Set. Backups are encrypted with it.' : 'Locks every backup so only you can open it.',
-          `<button class="btn btn-ghost btn-sm" data-set-password>${bk.hasPassword ? 'Change' : 'Set'}</button>`)}
-        ${step(2, !!bk.prefs.clientId, 'Google Client ID', bk.prefs.clientId ? esc(bk.prefs.clientId.slice(0, 18)) + '…' : 'From your Google Cloud setup. Paste it once.',
-          `<button class="btn btn-ghost btn-sm" data-client-id>${bk.prefs.clientId ? 'Change' : 'Paste'}</button>`)}
-        ${step(3, bk.connected, 'Connect Google Drive', bk.connected ? esc(bk.prefs.email) : 'Sign in with the AUR Ventures Google account.',
-          `<button class="btn btn-primary btn-sm" data-connect ${bk.hasPassword && bk.prefs.clientId ? '' : 'disabled'}>Connect</button>`)}
-        ${isNative ? `<p class="hint">In the Android app, paste the same <strong>Web</strong> Client ID. Google also needs an <strong>Android</strong> client in the same Google Cloud project: package <strong>com.aurventures.desk</strong> and the SHA-1 fingerprint from the setup guide.</p>` : ''}
-      </div>
-      ${restoreFileButton()}`;
-  }
-
-  const err = bk.error && (!bk.last || new Date(bk.error.at) > new Date(bk.last));
-  return `
-    <div class="card backup-status">
-      <div class="bs-row">
-        <span class="bs-icon ${err ? 'bad' : 'good'}" aria-hidden="true">${icon(err ? 'close' : 'check')}</span>
-        <span class="step-text">
-          <strong>${bk.last ? 'Last backup ' + esc(when(bk.last)) : 'No backup yet'}</strong>
-          <small>${err ? esc(explain({ message: bk.error.message })) : 'To ' + esc(bk.prefs.email) + ' · encrypted · newest 10 kept'}</small>
-        </span>
-      </div>
-      <button class="btn btn-primary btn-block" data-backup-now>${icon('backup')}Back up now</button>
-      <div class="field">
-        <label for="auto-freq">Auto-backup</label>
-        <select id="auto-freq">${Object.entries(FREQS).map(([v, l]) => `<option value="${v}" ${v === bk.prefs.freq ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <small class="hint">Runs by itself while AUR Desk is open, only when something has changed. If Google needs you to sign in again, Home shows a one-tap "Back up now".</small>
-      </div>
-      <button class="btn btn-ghost btn-block" data-restore-drive>${icon('restore')}Restore from Google Drive</button>
-      <details class="more">
-        <summary>More backup options</summary>
-        <div class="more-body">
-          <button class="btn btn-ghost btn-block" data-phone-copy>${icon('backup')}Save an encrypted copy to this phone</button>
-          ${restoreFileButton()}
-          <button class="btn btn-ghost btn-block" data-client-id>Change Google Client ID</button>
-          <button class="btn btn-danger-ghost btn-block" data-disconnect>Disconnect Google Drive</button>
-        </div>
-      </details>
-    </div>`;
-}
-const restoreFileButton = () => `<label class="btn btn-ghost btn-block file-btn">${icon('restore')}Restore from a backup file<input type="file" id="restore-file" accept=".aurdesk,.txt,.json,application/json,text/plain,application/octet-stream"></label>`;
-
-function bindBackup(ctx, view, bk) {
-  const on = (sel, fn) => view.querySelectorAll(sel).forEach((b) => (b.onclick = fn));
-  const busy = async (btn, label, fn) => {
-    const old = btn.innerHTML; btn.disabled = true; btn.textContent = label;
-    try { return await fn(); } finally { btn.disabled = false; btn.innerHTML = old; }
-  };
-  warmUp();
-
-  on('[data-set-password]', async () => { if (await changeBackupPassword(bk.hasPassword)) ctx.render(); });
-
-  on('[data-client-id]', async () => {
-    const id = await textDialog({
-      title: 'Google Client ID',
-      text: 'Paste the Client ID from Google Cloud. It ends in .apps.googleusercontent.com',
-      value: bk.prefs.clientId, placeholder: '1234567890-abc….apps.googleusercontent.com',
-    });
-    if (id == null) return;
-    const clean = id.trim();
-    if (clean && !/\.apps\.googleusercontent\.com$/.test(clean)) { toast("That doesn't look like a Client ID"); return; }
-    await setPrefs({ clientId: clean });
-    warmUp();
-    toast('Client ID saved');
-    ctx.render();
-  });
-
-  on('[data-connect]', async (e) => busy(e.currentTarget, 'Opening Google…', async () => {
-    try {
-      const email = await connect();
-      toast(`Connected to ${email}`);
-      if (email && email.toLowerCase() !== 'withaurventure@gmail.com') toast(`Connected to ${email}. If you meant AUR Ventures, disconnect and sign in with withaurventure@gmail.com.`);
-      await backupToDrive({ interactive: true }).catch(() => {});
-      await ctx.reload();
-    } catch (err) { toast(explain(err)); }
-  }));
-
-  on('[data-backup-now]', async (e) => busy(e.currentTarget, 'Backing up…', async () => {
-    try { await backupToDrive({ interactive: true }); toast('Backed up to Google Drive'); }
-    catch (err) { toast(explain(err)); }
-    await ctx.reload();
-  }));
-
-  const freq = view.querySelector('#auto-freq');
-  if (freq) freq.onchange = async () => { await setPrefs({ freq: freq.value }); toast('Auto-backup: ' + FREQS[freq.value]); };
-
-  on('[data-restore-drive]', async (e) => {
-    let files;
-    await busy(e.currentTarget, 'Loading backups…', async () => {
-      try { files = await listDriveBackups(); } catch (err) { toast(explain(err)); }
-    });
-    if (!files) return;
-    if (!files.length) { toast('No backups in Google Drive yet'); return; }
-    const id = await pickBackup(files);
-    if (!id) return;
-    let file;
-    try { file = await downloadDriveBackup(id); } catch (err) { toast(explain(err)); return; }
-    await restoreFlow(ctx, file);
-  });
-
-  on('[data-phone-copy]', async () => {
-    try {
-      const file = await encryptedFileForPhone();
-      const where = await downloadFile(file);
-      if (where !== null) toast(`Encrypted copy saved to ${typeof where === 'string' ? where : 'Downloads'}`);
-    } catch (err) { toast(explain(err)); }
-  });
-
-  const fileIn = view.querySelector('#restore-file');
-  if (fileIn) fileIn.onchange = async () => {
-    const data = await readFile(fileIn);
-    if (data) await restoreFlow(ctx, data);
-  };
-
-  on('[data-disconnect]', async () => {
-    const ok = await confirmBox({ title: 'Disconnect Google Drive?', text: 'Auto-backup stops. Your backups stay in Google Drive, and nothing on this phone is deleted.', ok: 'Disconnect', danger: true });
-    if (!ok) return;
-    await disconnect();
-    toast('Google Drive disconnected');
-    ctx.render();
-  });
+// used by Privacy & Security → "Restore from a copy"
+export async function restoreFromInput(ctx, input) {
+  const data = await readFile(input);
+  if (data) await restoreFlow(ctx, data);
 }
 
 async function restoreFlow(ctx, file) {
-  if (!file || file.app !== 'aur-desk' || !['backup', 'backup-encrypted'].includes(file.kind)) { toast("That isn't an AUR Desk backup"); return; }
+  if (!file || file.app !== 'aur-desk' || !['backup', 'backup-encrypted'].includes(file.kind)) { toast("That isn't an AUR Desk copy"); return; }
   let data = file;
   if (file.kind === 'backup-encrypted') {
     for (;;) {
-      const pw = await passwordDialog({ title: 'Backup password', text: `Enter the password this backup was made with (${when(file.exportedAt)}).` });
+      const pw = await passwordDialog({ title: 'Backup password', text: `Enter the password this copy was made with (${when(file.exportedAt)}).` });
       if (!pw) return;
       try { data = await decryptFile(file, pw); break; }
       catch (err) { toast(explain(err)); }
     }
   }
   const ok = await confirmBox({
-    title: 'Replace everything with this backup?',
-    text: `From ${when(data.exportedAt)}: ${summary(data)}. Everything currently in AUR Desk on this phone will be replaced. Your PIN stays the same.`,
+    title: 'Replace everything with this copy?',
+    text: `From ${when(data.exportedAt)}: ${summary(data)}. Everything in AUR Desk now is replaced, on this phone and in the cloud. Your app password stays the same.`,
     ok: 'Replace and restore', danger: true,
   });
   if (!ok) return;
   await restorePayload(data);
   await ctx.reload();
-  toast('Backup restored');
+  toast('Copy restored');
 }
 
-// used here (backup setup) and in Privacy & Security
+// used in Privacy & Security
 export async function changeBackupPassword(hasPassword) {
   const pw = await passwordDialog({
     title: hasPassword ? 'Change backup password' : 'Set a backup password',
-    text: 'At least 8 characters. Write it down somewhere safe: without it, your backups cannot be opened, not even by me. Backups made before a change still need the old password.',
+    text: 'At least 8 characters. Write it down somewhere safe: without it, a downloaded copy cannot be opened, not even by me. Copies made before a change still need the old password.',
     confirm: true,
   });
   if (!pw) return false;
@@ -652,52 +511,6 @@ function passwordDialog({ title, text, confirm = false }) {
     };
     dlg.showModal();
     p1.focus();
-  });
-}
-
-function textDialog({ title, text, value = '', placeholder = '' }) {
-  const dlg = document.getElementById('confirm');
-  dlg.innerHTML = `
-    <h2 class="sheet-title">${esc(title)}</h2>
-    <p class="confirm-text">${esc(text)}</p>
-    <form class="form" id="txt-form" novalidate>
-      <div class="field"><label for="txt1" class="sr-only">${esc(title)}</label>
-        <textarea id="txt1" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${esc(placeholder)}">${esc(value)}</textarea></div>
-      <div class="row-2">
-        <button class="btn btn-ghost" type="button" value="no">Cancel</button>
-        <button class="btn btn-primary" type="submit">Save</button>
-      </div>
-    </form>`;
-  return new Promise((resolve) => {
-    dlg.onclick = (e) => { if (e.target.closest('button[value=no]') || e.target === dlg) { dlg.close(); resolve(null); } };
-    dlg.oncancel = () => resolve(null);
-    dlg.querySelector('#txt-form').onsubmit = (e) => { e.preventDefault(); dlg.close(); resolve(dlg.querySelector('#txt1').value); };
-    dlg.showModal();
-  });
-}
-
-function pickBackup(files) {
-  const dlg = document.getElementById('picker');
-  dlg.innerHTML = `
-    <div class="sheet-handle" aria-hidden="true"></div>
-    <h2 class="sheet-title">Choose a backup</h2>
-    <p class="hint">Newest first. Restoring replaces what's on this phone.</p>
-    <div class="picker-list">
-      ${files.map((f) => `
-        <button class="picker-row" data-file="${f.id}">
-          <span><strong>${esc(when(f.createdTime))}</strong><small>${esc((f.description || '').replace('AUR Desk encrypted backup · ', ''))}</small></span>
-          <span>${Math.max(1, Math.round(Number(f.size || 0) / 1024))} KB</span>
-        </button>`).join('')}
-    </div>
-    <button class="btn btn-ghost" data-close>Cancel</button>`;
-  return new Promise((resolve) => {
-    dlg.onclick = (e) => {
-      const b = e.target.closest('[data-file]');
-      if (b) { dlg.close(); resolve(b.dataset.file); return; }
-      if (e.target === dlg || e.target.closest('[data-close]')) { dlg.close(); resolve(null); }
-    };
-    dlg.oncancel = () => resolve(null);
-    dlg.showModal();
   });
 }
 
@@ -771,7 +584,7 @@ function bindCloud(ctx, view) {
   on('[data-cloud-in]', async (e) => {
     const btn = e.currentTarget; btn.disabled = true;
     try {
-      const email = await signIn((await getPrefs()).clientId);
+      const email = await signIn(GOOGLE_WEB_CLIENT_ID);
       toast(`Signed in as ${email}. Syncing…`);
     } catch (err) { toast(explainSync(err)); btn.disabled = false; }
   });

@@ -283,7 +283,7 @@ export function runLock(mode = 'unlock') {
       } else if ('forgot' in b.dataset) {
         const ok = await confirmBox({
           title: 'Reset AUR Desk?',
-          text: 'Without the password, the only way in is to erase everything AUR Desk has stored on this phone. You can then restore your latest backup from Google Drive.',
+          text: 'Without the password, the only way in is to erase everything AUR Desk has stored on this phone. You can then sign in to the cloud to get everything back.',
           ok: 'Erase and reset',
           danger: true,
         });

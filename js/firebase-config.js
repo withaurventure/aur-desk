@@ -8,5 +8,8 @@ export const FIREBASE_CONFIG = {
   messagingSenderId: '586094030907',
   appId: '1:586094030907:web:d9e97190152a194ed1ec1e',
 };
+// Google sign-in "Web client ID" of the aur-desk project (Firebase → Authentication → Google →
+// Web SDK configuration). Not secret: Google shows it to anyone who opens the sign-in page.
+export const GOOGLE_WEB_CLIENT_ID = '586094030907-vd3bq1ovcl9vo0ki95kr7ufhl95m931a.apps.googleusercontent.com';
 // the only Google account allowed to sign in (must match the Firestore rules)
 export const CLOUD_EMAIL = 'withaurventure@gmail.com';

@@ -28,13 +28,14 @@ No app store, no build tools.
   password types (numbers 4–8, letters 6–8, letters + numbers 6–8, case-sensitive) plus
   fingerprint, and a Settings → Privacy & Security page (lock, fingerprint, auto-lock timing,
   backup password). All privacy and security code lives in `js/security/`
-- Backup to Google Drive: encrypted on the phone with your backup password (AES-256-GCM), uploaded
-  to an "AUR Desk Backups" folder (app can only see its own files), newest 10 kept, one-tap or
-  automatic (after every change, hourly, daily, every 2 days, weekly, monthly), restore from Drive
+- Cloud sync (version 1.0.6 and later): every change is saved to Firebase (Firestore, Mumbai) and
+  only withaurventure@gmail.com can read it. The Google sign-in Web client ID is built into
+  `js/firebase-config.js`, so nothing has to be pasted in Settings
+- Version 1.0.8: the Google Drive backup section is gone. Settings → Privacy & Security has
+  "Download a copy of all my data" (one file, encrypted with the backup password) and "Restore from a copy"
 
-Clients, prices and payment details are stored only on the phone (IndexedDB), plus encrypted
-backups in your own Google Drive. They are never part of this repository. The Google Client ID is
-pasted into the app's Settings, not stored here. The rate card is imported from a private file that is not kept here.
+Clients, prices and payment details are stored on the phone (IndexedDB) and in your own Firebase
+project. They are never part of this repository. The rate card is imported from a private file that is not kept here.
 
 ## Put it online (GitHub Pages, free)
 1. On github.com (account withaurventure), create a new repository named `aur-desk`. Public is fine:
@@ -62,7 +63,7 @@ Upload the changed files to the same repository, and change `VERSION` in `sw.js`
 - `js/security/`: Privacy & Security folder: `lock.js` (app lock, password types, fingerprint) and `privacy.js` (the Privacy & Security page). Future privacy and security features go here.
 - `js/db.js`: on-phone storage
 - `js/clients.js`: client list, onboarding form and client page
-- `js/settings.js`: company details, rate card, security, backup
+- `js/settings.js`: cloud card, company details, rate cards, restoring a copy
 - `js/ui.js`: shared helpers and icons
 - `js/docs.js`: quotation and invoice numbers, totals and terms
 - `js/quote.js`: Documents tab, quotation/invoice editor and document page
@@ -70,7 +71,7 @@ Upload the changed files to the same repository, and change `VERSION` in `sw.js`
 - `js/money.js`: Money tab and the money in / out form
 - `js/calc.js`: Calculator (price check, profit, printing size)
 - `js/finance.js`: group profit rules (brands, shared costs, funding, internal transfers)
-- `js/backup.js`: encrypted backups, Google Drive upload/restore and auto-backup
+- `js/backup.js`: the encrypted "copy of all my data" file and restoring from it
 - `vendor/qrcode.js`: QR code generator (MIT licence, see `vendor/qrcode-LICENSE.txt`)
 - `vendor/jspdf.umd.min.js`: PDF engine (jsPDF, MIT licence, see `vendor/jspdf-LICENSE.txt`)
 - `fonts/`: Montserrat for PDFs, includes the ₹ sign (SIL Open Font Licence, see `fonts/OFL.txt`)
